@@ -11,6 +11,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../../vista/estilo/estilo.css?v=15">
   <link rel="stylesheet" href="estilo/admin.css?v=1">
+  <link rel="stylesheet" href="../../vista/estilo/password-toggle.css?v=1">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2317324D'/%3E%3Cpath d='M22 11.5a7 7 0 1 0 0 9' fill='none' stroke='white' stroke-width='2.6' stroke-linecap='round'/%3E%3Ccircle cx='22' cy='16' r='2.2' fill='%2314B8A6'/%3E%3C/svg%3E">
 </head>
 <body data-page="alumnos">
@@ -70,7 +71,6 @@
                 <th>Legajo</th>
                 <th>Carrera/s</th>
                 <th>Email</th>
-                <th>Credencial</th>
                 <th class="col-actions">Acciones</th>
               </tr>
             </thead>
@@ -113,6 +113,44 @@
         <button type="button" class="btn btn--outline btn--sm" id="btn-cancelar-edicion" hidden>Cancelar</button>
         <button type="button" class="btn btn--primary btn--sm" id="btn-cerrar-modal">Cerrar</button>
         <button type="button" class="btn btn--primary btn--sm" id="btn-guardar-datos" hidden>Guardar cambios</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal de cambio de contraseña -->
+  <div class="modal" id="modal-password" role="dialog" aria-modal="true" aria-labelledby="modal-password-titulo">
+    <div class="modal__dialog" style="max-width:480px;">
+      <div class="modal__header">
+        <span class="modal__icon"><i data-lucide="key" class="icon"></i></span>
+        <div>
+          <div class="modal__title" id="modal-password-titulo">Cambiar contraseña</div>
+          <p class="modal__text" id="modal-password-subtitulo"></p>
+        </div>
+      </div>
+      <div class="modal__body">
+        <form id="form-cambiar-password" novalidate>
+          <p class="muted" style="font-size:.8125rem; margin:0 0 var(--sp-4);">
+            La contraseña nueva reemplaza la anterior para que el alumno pueda ingresar con ella.
+          </p>
+          <div class="form-grid">
+            <div class="field">
+              <label class="label" for="pass-nueva">Contraseña nueva <span class="req">*</span></label>
+              <input class="input" id="pass-nueva" name="password" type="password"
+                     data-password-toggle placeholder="Mínimo 6 caracteres"
+                     autocomplete="new-password" minlength="6" maxlength="255" required>
+            </div>
+            <div class="field">
+              <label class="label" for="pass-confirmar">Confirmar contraseña <span class="req">*</span></label>
+              <input class="input" id="pass-confirmar" name="password2" type="password"
+                     data-password-toggle placeholder="Repetí la contraseña"
+                     autocomplete="new-password" minlength="6" maxlength="255" required>
+            </div>
+          </div>
+        </form>
+      </div>
+      <div class="modal__footer">
+        <button type="button" class="btn btn--outline btn--sm" id="btn-cancelar-password">Cancelar</button>
+        <button type="button" class="btn btn--primary btn--sm" id="btn-guardar-password">Guardar contraseña</button>
       </div>
     </div>
   </div>
@@ -165,6 +203,12 @@
               <input class="input" id="nuevo-email" name="email" type="email" maxlength="255" required>
             </div>
             <div class="field">
+              <label class="label" for="nuevo-password">Contraseña <span class="req">*</span></label>
+              <input class="input" id="nuevo-password" name="password" type="password"
+                     data-password-toggle placeholder="Mínimo 6 caracteres"
+                     autocomplete="new-password" minlength="6" required>
+            </div>
+            <div class="field">
               <label class="label" for="nuevo-fecha_nacimiento">Fecha de nacimiento</label>
               <input class="input" id="nuevo-fecha_nacimiento" name="fecha_nacimiento" type="date">
             </div>
@@ -210,7 +254,8 @@
   <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
 
   <script src="../../vista/estilo/app.js?v=15"></script>
-  <script src="estilo/app-admin.js?v=4"></script>
+  <script src="estilo/app-admin.js?v=7"></script>
+  <script src="../../vista/estilo/password-toggle.js?v=1"></script>
   <script>
     (function () {
       'use strict';
@@ -219,6 +264,7 @@
       var busquedaActual = '';
       var totalPaginas  = 1;
       var alumnoActual  = null;
+      var idPasswordActual = null;
 
       AppAdmin.montarAdmin({ titulo: 'Alumnos', subtitulo: 'Listado institucional' })
         .then(function (usuario) {
@@ -226,6 +272,7 @@
           cargar(1, '');
           conectarBusqueda();
           conectarModal();
+          conectarModalPassword();
           conectarTabla();
           conectarNuevoAlumno();
           cargarTiposDocumento();
@@ -241,10 +288,10 @@
             abrirDetalle(id, false);
           } else if (accion === 'editar') {
             abrirDetalle(id, true);
+          } else if (accion === 'password') {
+            abrirCambiarPassword(id);
           } else if (accion === 'copiar') {
             abrirCopiaAlumno(id);
-          } else if (accion === 'reenviar') {
-            reenviarInvitacion(id);
           } else if (accion === 'eliminar') {
             eliminarAlumno(id);
           }
@@ -297,11 +344,10 @@
             '<td data-label="Legajo"><span class="badge badge--neutral">' + esc(a.legajo || '—') + '</span></td>' +
             '<td data-label="Carrera/s">' + esc(a.carreras || '—') + '</td>' +
             '<td data-label="Email"><a href="mailto:' + esc(a.email) + '">' + esc(a.email) + '</a></td>' +
-            '<td data-label="Credencial">' + credencialBadge(a.credencial_estado) + '</td>' +
             '<td class="col-actions" data-label="Acciones">' +
               botonAccion('detalle', 'Ver legajo', 'eye', a.id_alumno) +
-              (a.credencial_estado === 'activa' ? '' : botonAccion('reenviar', 'Reenviar invitación', 'mail', a.id_alumno)) +
               botonAccion('editar', 'Editar datos', 'pencil', a.id_alumno) +
+              botonAccion('password', 'Cambiar contraseña', 'key', a.id_alumno) +
               botonAccion('copiar', 'Copiar alumno', 'copy', a.id_alumno) +
               botonAccion('eliminar', 'Borrar alumno', 'trash-2', a.id_alumno) +
             '</td>' +
@@ -319,17 +365,6 @@
         return '<button type="button" class="btn btn--ghost btn--icon btn--sm" title="' + titulo +
           '" aria-label="' + titulo + '" data-accion="' + accion + '" data-id="' + id + '">' +
           '<i data-lucide="' + icono + '"></i></button> ';
-      }
-
-      function credencialBadge(estado) {
-        var estados = {
-          activa: ['badge--success', 'Activa'],
-          pendiente: ['badge--warning', 'Pendiente'],
-          vencida: ['badge--error', 'Vencida'],
-          sin_invitacion: ['badge--neutral', 'Sin invitación']
-        };
-        var dato = estados[estado] || estados.sin_invitacion;
-        return '<span class="badge ' + dato[0] + '">' + dato[1] + '</span>';
       }
 
       function pintarPaginacion(total, paginas, pagina) {
@@ -400,7 +435,6 @@
           dl('Email',       '<a href="mailto:' + esc(a.email) + '">' + esc(a.email) + '</a>') +
           dl('Teléfono',    esc(a.telefono_principal || '—')) +
           dl('Carrera/s',   carreras) +
-          dl('Credencial',  credencialBadge(a.credencial_estado)) +
           dl('Alta',        fmtFecha(a.alta_registro)) +
           dl('Domicilio',   esc(a.calle ? (a.calle + (a.numero_calle ? ' ' + a.numero_calle : '') + (a.piso ? ', P' + a.piso : '') + (a.depto ? ' D' + a.depto : '')) : '—'));
 
@@ -473,6 +507,48 @@
         modal.addEventListener('click', function (e) {
           if (e.target === modal) { cerrarModal(); }
         });
+      }
+
+      function conectarModalPassword() {
+        var modal = document.getElementById('modal-password');
+        document.getElementById('btn-cancelar-password').addEventListener('click', cerrarModalPassword);
+        document.getElementById('btn-guardar-password').addEventListener('click', guardarPasswordAlumno);
+        document.getElementById('form-cambiar-password').addEventListener('submit', function (e) {
+          e.preventDefault();
+          guardarPasswordAlumno();
+        });
+        modal.addEventListener('click', function (e) {
+          if (e.target === modal) { cerrarModalPassword(); }
+        });
+      }
+
+      function abrirCambiarPassword(idAlumno) {
+        fetch(AppAdmin.controladorAdmin('alumnos.php') + '?id=' + idAlumno)
+          .then(function (r) { return r.json(); })
+          .then(function (res) {
+            if (!res.ok) { App.toast({ tipo: 'error', titulo: 'Error', texto: res.mensaje }); return; }
+            var a = res.alumno;
+            var nombre = a.primer_apellido + (a.otros_apellidos ? ' ' + a.otros_apellidos : '') +
+              ', ' + a.primer_nombre + (a.otros_nombres ? ' ' + a.otros_nombres : '');
+
+            idPasswordActual = a.id_alumno;
+            document.getElementById('modal-password-subtitulo').textContent = nombre + ' · DNI ' + a.numero_documento;
+            document.getElementById('form-cambiar-password').reset();
+            document.getElementById('modal-password').classList.add('is-open');
+
+            requestAnimationFrame(function () {
+              document.getElementById('pass-nueva').focus();
+            });
+          })
+          .catch(function () {
+            App.toast({ tipo: 'error', titulo: 'Error de red', texto: 'No se pudo obtener el detalle.' });
+          });
+      }
+
+      function cerrarModalPassword() {
+        document.getElementById('modal-password').classList.remove('is-open');
+        document.getElementById('form-cambiar-password').reset();
+        idPasswordActual = null;
       }
 
       var tiposListos = false;
@@ -589,12 +665,12 @@
 
         var datos = new URLSearchParams();
         datos.append('accion', 'crear_alumno');
-        ['id_tipo_documento', 'numero_documento', 'legajo', 'primer_apellido',
-         'otros_apellidos', 'primer_nombre', 'otros_nombres', 'email',
-         'fecha_nacimiento', 'sexo', 'telefono_principal', 'calle',
+         ['id_tipo_documento', 'numero_documento', 'legajo', 'primer_apellido',
+          'otros_apellidos', 'primer_nombre', 'otros_nombres', 'email', 'password',
+          'fecha_nacimiento', 'sexo', 'telefono_principal', 'calle',
          'numero', 'piso', 'depto'].forEach(function (name) {
           var campo = document.getElementById('nuevo-' + name);
-          datos.append(name, campo ? campo.value.trim() : '');
+          datos.append(name, campo ? (name === 'password' ? campo.value : campo.value.trim()) : '');
         });
 
         var btn = document.getElementById('btn-guardar-nuevo');
@@ -619,39 +695,6 @@
             App.toast({ tipo: 'error', titulo: 'Error de red', texto: 'No se pudo crear el alumno. Revisá tu conexión.' });
           })
           .then(function () { btn.disabled = false; });
-      }
-
-      function reenviarInvitacion(idAlumno) {
-        App.confirmar({
-          tipo: 'info',
-          titulo: 'Reenviar invitación',
-          texto: 'Se generará un nuevo enlace de activación. El anterior dejará de ser válido.',
-          confirmar: 'Reenviar'
-        }).then(function (ok) {
-          if (!ok) { return; }
-
-          var datos = new URLSearchParams();
-          datos.append('accion', 'reenviar_invitacion');
-          datos.append('id_alumno', idAlumno);
-
-          fetch(AppAdmin.controladorAdmin('alumnos.php'), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-            body: datos.toString()
-          })
-            .then(function (r) { return r.json(); })
-            .then(function (res) {
-              App.toast({
-                tipo: !res.ok ? 'error' : (res.correo_enviado ? 'success' : 'warning'),
-                titulo: !res.ok ? 'No se pudo reenviar' : 'Invitación actualizada',
-                texto: res.mensaje || 'Intentá nuevamente.'
-              });
-              if (res.ok) { cargar(paginaActual, busquedaActual); }
-            })
-            .catch(function () {
-              App.toast({ tipo: 'error', titulo: 'Error de red', texto: 'No se pudo reenviar la invitación.' });
-            });
-        });
       }
 
       function eliminarAlumno(idAlumno) {
@@ -738,6 +781,50 @@
             pintarVistaAlumno(res.alumno);
             actualizarFilaAlumno(res.alumno);
             App.toast({ tipo: 'success', titulo: 'Datos actualizados', texto: res.mensaje || 'Los cambios se guardaron.' });
+          })
+          .catch(function () {
+            App.toast({ tipo: 'error', titulo: 'Error de red', texto: 'No se pudo guardar. Revisá tu conexión.' });
+          })
+          .then(function () { btn.disabled = false; });
+      }
+
+      function guardarPasswordAlumno() {
+        if (!idPasswordActual) { return; }
+
+        var form = document.getElementById('form-cambiar-password');
+        if (!form.reportValidity()) { return; }
+
+        var password  = document.getElementById('pass-nueva').value;
+        var password2 = document.getElementById('pass-confirmar').value;
+
+        if (password !== password2) {
+          App.toast({ tipo: 'warning', titulo: 'Datos incompletos', texto: 'Las contraseñas no coinciden.' });
+          document.getElementById('pass-confirmar').focus();
+          return;
+        }
+
+        var datos = new URLSearchParams();
+        datos.append('accion', 'cambiar_password');
+        datos.append('id_alumno', idPasswordActual);
+        datos.append('password', password);
+        datos.append('password2', password2);
+
+        var btn = document.getElementById('btn-guardar-password');
+        btn.disabled = true;
+
+        fetch(AppAdmin.controladorAdmin('alumnos.php'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+          body: datos.toString()
+        })
+          .then(function (r) { return r.json(); })
+          .then(function (res) {
+            if (!res.ok) {
+              App.toast({ tipo: 'error', titulo: 'No se pudo guardar', texto: res.mensaje || 'Intentá nuevamente.' });
+              return;
+            }
+            cerrarModalPassword();
+            App.toast({ tipo: 'success', titulo: 'Contraseña actualizada', texto: res.mensaje || 'El alumno ya puede ingresar con la contraseña nueva.' });
           })
           .catch(function () {
             App.toast({ tipo: 'error', titulo: 'Error de red', texto: 'No se pudo guardar. Revisá tu conexión.' });

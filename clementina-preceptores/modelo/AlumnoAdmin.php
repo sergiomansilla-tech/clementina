@@ -65,12 +65,6 @@ class AlumnoAdmin
                    ) AS nombre,
                    a.email,
                    a.alta_registro,
-                   CASE
-                     WHEN a.password_hash IS NOT NULL THEN 'activa'
-                     WHEN a.activacion_token_hash IS NOT NULL AND a.activacion_expira_en > NOW() THEN 'pendiente'
-                     WHEN a.activacion_token_hash IS NOT NULL THEN 'vencida'
-                     ELSE 'sin_invitacion'
-                   END AS credencial_estado,
                    GROUP_CONCAT(c.nombre_carrera_corto ORDER BY c.nombre_carrera SEPARATOR ', ') AS carreras
             FROM alumnos a
             LEFT JOIN matriculacion m ON m.id_alumno = a.id_alumno
@@ -117,12 +111,6 @@ class AlumnoAdmin
                    a.cantidad_hijos,
                    a.cantidad_familiares_a_cargo,
                    a.alta_registro,
-                   CASE
-                     WHEN a.password_hash IS NOT NULL THEN 'activa'
-                     WHEN a.activacion_token_hash IS NOT NULL AND a.activacion_expira_en > NOW() THEN 'pendiente'
-                     WHEN a.activacion_token_hash IS NOT NULL THEN 'vencida'
-                     ELSE 'sin_invitacion'
-                   END AS credencial_estado,
                    p.nombre AS pais_nacimiento,
                    l.nombre AS localidad_nacimiento,
                    d.calle,
@@ -190,7 +178,7 @@ class AlumnoAdmin
      *                     legajo, primer_apellido, otros_apellidos,
      *                     primer_nombre, otros_nombres, email,
      *                     fecha_nacimiento, sexo, telefono_principal,
-     *                     calle, numero, piso, depto.
+     *                     calle, numero, piso, depto, password.
      */
     public function crear(array $datos): array
     {
@@ -216,20 +204,15 @@ class AlumnoAdmin
         try {
             $this->db->beginTransaction();
 
-            $token = bin2hex(random_bytes(32));
-            $tokenHash = hash('sha256', $token);
-
             $stmt = $this->db->prepare("
                 INSERT INTO alumnos
                     (id_tipo_documento, numero_documento, legajo,
                      primer_apellido, otros_apellidos, primer_nombre, otros_nombres,
-                     email, fecha_nacimiento, sexo, alta_registro,
-                     activacion_token_hash, activacion_expira_en)
+                     email, fecha_nacimiento, sexo, password_hash, alta_registro)
                 VALUES
                     (:tipo, :documento, :legajo,
                      :primer_apellido, :otros_apellidos, :primer_nombre, :otros_nombres,
-                     :email, :fecha_nacimiento, :sexo, NOW(),
-                     :activacion_hash, DATE_ADD(NOW(), INTERVAL 48 HOUR))
+                     :email, :fecha_nacimiento, :sexo, :password_hash, NOW())
             ");
             $this->bindValor($stmt, ':tipo', $datos['id_tipo_documento']);
             $this->bindValor($stmt, ':documento', $datos['numero_documento'], PDO::PARAM_INT);
@@ -241,7 +224,7 @@ class AlumnoAdmin
             $this->bindValor($stmt, ':email', $datos['email']);
             $this->bindValor($stmt, ':fecha_nacimiento', $datos['fecha_nacimiento']);
             $this->bindValor($stmt, ':sexo', $datos['sexo']);
-            $this->bindValor($stmt, ':activacion_hash', $tokenHash);
+            $this->bindValor($stmt, ':password_hash', password_hash((string) $datos['password'], PASSWORD_DEFAULT));
             $stmt->execute();
 
             $id = (int) $this->db->lastInsertId();
@@ -269,7 +252,6 @@ class AlumnoAdmin
                 'ok'      => true,
                 'mensaje' => 'Alumno creado correctamente.',
                 'alumno'  => $this->obtenerPorId($id),
-                'invitacion_token' => $token,
             ];
         } catch (Throwable $e) {
             if ($this->db->inTransaction()) {
@@ -425,6 +407,56 @@ class AlumnoAdmin
             }
             error_log('[Clementina AlumnoAdmin] ' . $e->getMessage());
             return ['ok' => false, 'mensaje' => 'Error al actualizar los datos. Intentá nuevamente.'];
+        }
+    }
+
+    public function cambiarPassword(int $id, string $password): array
+    {
+        $stmt = $this->db->prepare("SELECT id_alumno FROM alumnos WHERE id_alumno = :id LIMIT 1");
+        $stmt->execute([':id' => $id]);
+        if (!$stmt->fetch()) {
+            return ['ok' => false, 'mensaje' => 'Alumno no encontrado.'];
+        }
+
+        $hash = password_hash($password, PASSWORD_BCRYPT);
+        if ($hash === false) {
+            return ['ok' => false, 'mensaje' => 'No se pudo generar la contraseña. Intentá nuevamente.'];
+        }
+
+        try {
+            $this->db->beginTransaction();
+
+            $stmt = $this->db->prepare("
+                UPDATE alumnos SET
+                    password_hash = :password_hash,
+                    fecha_ultima_actualizacion = NOW()
+                WHERE id_alumno = :id
+            ");
+            $stmt->bindValue(':password_hash', $hash, PDO::PARAM_STR);
+            $stmt->bindValue(':id', $id, PDO::PARAM_INT);
+            $stmt->execute();
+
+            $stmt = $this->db->prepare("
+                SELECT COUNT(*) FROM information_schema.tables
+                WHERE table_schema = DATABASE() AND table_name = 'users'
+            ");
+            $stmt->execute();
+            if ((int) $stmt->fetchColumn() > 0) {
+                $stmt = $this->db->prepare("UPDATE users SET password_hash = :password_hash WHERE id_alumno = :id");
+                $stmt->bindValue(':password_hash', $hash, PDO::PARAM_STR);
+                $stmt->bindValue(':id', $id, PDO::PARAM_INT);
+                $stmt->execute();
+            }
+
+            $this->db->commit();
+
+            return ['ok' => true, 'mensaje' => 'Contraseña actualizada correctamente.'];
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+            error_log('[Clementina AlumnoAdmin cambiarPassword] ' . $e->getMessage());
+            return ['ok' => false, 'mensaje' => 'No se pudo actualizar la contraseña. Intentá nuevamente.'];
         }
     }
 
